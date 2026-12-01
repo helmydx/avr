@@ -1,0 +1,32 @@
+name: Build Static ARM64 avr-gcc for Android
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-avr-gcc-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build static ARM64 avr-gcc + avr-libc
+        run: |
+          mkdir -p out_avr
+          docker buildx build \
+            --platform linux/arm64 \
+            -f tools/Dockerfile.avr-gcc-arm64 \
+            --target export \
+            --output type=local,dest=out_avr \
+            tools
+
+      - name: Upload ARM64 avr-gcc Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kanvas-avr-gcc-arm64-android
+          path: out_avr/
+          retention-days: 14

@@ -1,0 +1,76 @@
+# ==============================================================================
+# Dockerfile: Build Static ARM64 (aarch64-linux-musl) avr-gcc + avr-libc
+# untuk Android 10+ (W^X SELinux compliant via jniLibs/arm64-v8a/lib*.so)
+# ==============================================================================
+
+FROM --platform=linux/arm64 alpine:3.20 AS builder
+
+RUN apk add --no-cache \
+    build-base \
+    bison flex texinfo gmp-dev mpfr-dev mpc1-dev \
+    gmp-static mpfr-static mpc1-static zlib-static \
+    curl tar xz gzip bzip2 bash python3
+
+WORKDIR /build
+
+ENV PREFIX=/opt/avr-android
+ENV TARGET=avr
+ENV PATH="$PREFIX/bin:$PATH"
+ENV BINUTILS_VER=2.42
+ENV GCC_VER=12.4.0
+ENV AVRLIBC_VER=2.2.1
+
+# 1. Unduh source resmi GNU binutils, gcc, dan avr-libc
+RUN curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o binutils.tar.xz && \
+    curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o gcc.tar.xz && \
+    curl -fSL "https://github.com/avrdudes/avr-libc/releases/download/avr-libc-2_2_1-release/avr-libc-${AVRLIBC_VER}.tar.bz2" -o avr-libc.tar.bz2 && \
+    tar -xf binutils.tar.xz && \
+    tar -xf gcc.tar.xz && \
+    tar -xf avr-libc.tar.bz2
+
+# 2. Build static avr-binutils (ar, as, ld, objcopy, size)
+RUN mkdir -p build-binutils && cd build-binutils && \
+    ../binutils-${BINUTILS_VER}/configure \
+        --target=${TARGET} --prefix=${PREFIX} \
+        --disable-nls --disable-werror && \
+    make -j"$(nproc)" LDFLAGS="-all-static" && \
+    make install-strip
+
+# 3. Build static avr-gcc + avr-g++ (host static, target libgcc untuk AVR)
+RUN mkdir -p build-gcc && cd build-gcc && \
+    ../gcc-${GCC_VER}/configure \
+        --target=${TARGET} --prefix=${PREFIX} \
+        --enable-languages=c,c++ \
+        --disable-nls --disable-libssp --disable-libada \
+        --disable-shared --disable-threads --disable-libquadmath --disable-libgomp \
+        --with-dwarf2 --with-avrlibc && \
+    make -j"$(nproc)" LDFLAGS="-static" all-gcc && \
+    make install-strip-gcc && \
+    make -j"$(nproc)" all-target-libgcc && \
+    make install-strip-target-libgcc
+
+# 4. Build avr-libc (header & library standar Arduino/AVR)
+RUN mkdir -p build-avrlibc && cd build-avrlibc && \
+    ../avr-libc-${AVRLIBC_VER}/configure \
+        --host=${TARGET} --prefix=${PREFIX} && \
+    make -j"$(nproc)" && \
+    make install
+
+# 5. Kemas hasil ke struktur siap pakai KANVAS (jniLibs/arm64-v8a + avr-sysroot)
+RUN mkdir -p /out/jniLibs /out/avr-sysroot && \
+    cp ${PREFIX}/bin/avr-gcc     /out/jniLibs/libavr_gcc.so && \
+    cp ${PREFIX}/bin/avr-g++     /out/jniLibs/libavr_gpp.so && \
+    cp ${PREFIX}/bin/avr-ar      /out/jniLibs/libavr_ar.so && \
+    cp ${PREFIX}/bin/avr-objcopy /out/jniLibs/libavr_objcopy.so && \
+    cp ${PREFIX}/bin/avr-size    /out/jniLibs/libavr_size.so && \
+    cp ${PREFIX}/bin/avr-as      /out/jniLibs/libavr_as.so && \
+    cp ${PREFIX}/bin/avr-ld      /out/jniLibs/libavr_ld.so && \
+    cp ${PREFIX}/libexec/gcc/avr/${GCC_VER}/cc1      /out/jniLibs/libavr_cc1.so && \
+    cp ${PREFIX}/libexec/gcc/avr/${GCC_VER}/cc1plus  /out/jniLibs/libavr_cc1plus.so && \
+    cp ${PREFIX}/libexec/gcc/avr/${GCC_VER}/collect2 /out/jniLibs/libavr_collect2.so && \
+    cp -r ${PREFIX}/avr/include /out/avr-sysroot/include && \
+    cp -r ${PREFIX}/avr/lib     /out/avr-sysroot/lib && \
+    file /out/jniLibs/libavr_gcc.so || true
+
+FROM scratch AS export
+COPY --from=builder /out /
