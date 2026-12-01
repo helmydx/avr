@@ -20,20 +20,25 @@ ENV BINUTILS_VER=2.42
 ENV GCC_VER=12.4.0
 ENV AVRLIBC_VER=2.2.1
 
-# 1. Unduh source resmi GNU binutils, gcc (+ in-tree gmp/mpfr/mpc), dan avr-libc
+# 1. Unduh semua source langsung via curl (bebas isu BusyBox wget)
 RUN curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o binutils.tar.xz && \
     curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o gcc.tar.xz && \
+    curl -fSL "https://ftp.gnu.org/gnu/gmp/gmp-6.2.1.tar.xz" -o gmp.tar.xz && \
+    curl -fSL "https://ftp.gnu.org/gnu/mpfr/mpfr-4.1.0.tar.xz" -o mpfr.tar.xz && \
+    curl -fSL "https://ftp.gnu.org/gnu/mpc/mpc-1.2.1.tar.gz" -o mpc.tar.gz && \
     curl -fSL "https://github.com/avrdudes/avr-libc/releases/download/avr-libc-2_2_1-release/avr-libc-${AVRLIBC_VER}.tar.bz2" -o avr-libc.tar.bz2 && \
     tar -xf binutils.tar.xz && \
     tar -xf gcc.tar.xz && \
-    tar -xf avr-libc.tar.bz2 && \
-    cd gcc-${GCC_VER} && ./contrib/download_prerequisites
+    tar -xf gmp.tar.xz && mv gmp-6.2.1 gcc-${GCC_VER}/gmp && \
+    tar -xf mpfr.tar.xz && mv mpfr-4.1.0 gcc-${GCC_VER}/mpfr && \
+    tar -xf mpc.tar.gz && mv mpc-1.2.1 gcc-${GCC_VER}/mpc && \
+    tar -xf avr-libc.tar.bz2
 
 # 2. Build static avr-binutils (ar, as, ld, objcopy, size)
 RUN mkdir -p build-binutils && cd build-binutils && \
     ../binutils-${BINUTILS_VER}/configure \
         --target=${TARGET} --prefix=${PREFIX} \
-        --disable-nls --disable-werror && \
+        --disable-nls --disable-werror --disable-gprofng --disable-gdb && \
     make -j"$(nproc)" LDFLAGS="-all-static" && \
     make install-strip
 
@@ -44,7 +49,7 @@ RUN mkdir -p build-gcc && cd build-gcc && \
         --enable-languages=c,c++ \
         --disable-nls --disable-libssp --disable-libada \
         --disable-shared --disable-threads --disable-libquadmath --disable-libgomp \
-        --with-dwarf2 --with-avrlibc && \
+        --without-isl --with-dwarf2 --with-avrlibc && \
     make -j"$(nproc)" LDFLAGS="-static" all-gcc && \
     make install-strip-gcc && \
     make -j"$(nproc)" all-target-libgcc && \

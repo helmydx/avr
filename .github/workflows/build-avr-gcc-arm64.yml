@@ -18,6 +18,7 @@ jobs:
         run: |
           mkdir -p out_avr
           docker buildx build \
+            --progress=plain \
             --platform linux/arm64 \
             -f tools/Dockerfile.avr-gcc-arm64 \
             --target export \
