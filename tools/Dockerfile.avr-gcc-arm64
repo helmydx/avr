@@ -7,9 +7,9 @@ FROM --platform=linux/arm64 alpine:3.20 AS builder
 
 RUN apk add --no-cache \
     build-base \
-    bison flex texinfo gmp-dev mpfr-dev mpc1-dev \
-    gmp-static mpfr-static mpc1-static zlib-static \
-    curl tar xz gzip bzip2 bash python3
+    bison flex texinfo \
+    zlib-dev zlib-static \
+    curl tar xz gzip bzip2 bash python3 file
 
 WORKDIR /build
 
@@ -20,13 +20,14 @@ ENV BINUTILS_VER=2.42
 ENV GCC_VER=12.4.0
 ENV AVRLIBC_VER=2.2.1
 
-# 1. Unduh source resmi GNU binutils, gcc, dan avr-libc
+# 1. Unduh source resmi GNU binutils, gcc (+ in-tree gmp/mpfr/mpc), dan avr-libc
 RUN curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o binutils.tar.xz && \
     curl -fSL "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz" -o gcc.tar.xz && \
     curl -fSL "https://github.com/avrdudes/avr-libc/releases/download/avr-libc-2_2_1-release/avr-libc-${AVRLIBC_VER}.tar.bz2" -o avr-libc.tar.bz2 && \
     tar -xf binutils.tar.xz && \
     tar -xf gcc.tar.xz && \
-    tar -xf avr-libc.tar.bz2
+    tar -xf avr-libc.tar.bz2 && \
+    cd gcc-${GCC_VER} && ./contrib/download_prerequisites
 
 # 2. Build static avr-binutils (ar, as, ld, objcopy, size)
 RUN mkdir -p build-binutils && cd build-binutils && \
@@ -36,7 +37,7 @@ RUN mkdir -p build-binutils && cd build-binutils && \
     make -j"$(nproc)" LDFLAGS="-all-static" && \
     make install-strip
 
-# 3. Build static avr-gcc + avr-g++ (host static, target libgcc untuk AVR)
+# 3. Build static avr-gcc + avr-g++ (host static musl, target libgcc untuk AVR)
 RUN mkdir -p build-gcc && cd build-gcc && \
     ../gcc-${GCC_VER}/configure \
         --target=${TARGET} --prefix=${PREFIX} \
@@ -70,7 +71,7 @@ RUN mkdir -p /out/jniLibs /out/avr-sysroot && \
     cp ${PREFIX}/libexec/gcc/avr/${GCC_VER}/collect2 /out/jniLibs/libavr_collect2.so && \
     cp -r ${PREFIX}/avr/include /out/avr-sysroot/include && \
     cp -r ${PREFIX}/avr/lib     /out/avr-sysroot/lib && \
-    file /out/jniLibs/libavr_gcc.so || true
+    file /out/jniLibs/libavr_gcc.so
 
 FROM scratch AS export
 COPY --from=builder /out /
