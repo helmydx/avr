@@ -36,10 +36,10 @@ RUN curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz"
 
 # 2. Build static avr-binutils (ar, as, ld, objcopy, size)
 RUN mkdir -p build-binutils && cd build-binutils && \
-    ../binutils-${BINUTILS_VER}/configure \
+    LDFLAGS="-static" ../binutils-${BINUTILS_VER}/configure \
         --target=${TARGET} --prefix=${PREFIX} \
-        --disable-nls --disable-werror --disable-gprofng --disable-gdb && \
-    make -j"$(nproc)" LDFLAGS="-all-static" && \
+        --disable-shared --disable-nls --disable-werror --disable-gprofng --disable-gdb && \
+    make -j"$(nproc)" && \
     make install-strip
 
 # 3. Build static avr-gcc + avr-g++ (host static musl, target libgcc untuk AVR)
