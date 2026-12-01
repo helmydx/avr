@@ -1,0 +1,38 @@
+FROM --platform=linux/arm64 alpine:3.20 AS builder
+
+RUN apk add --no-cache \
+    build-base \
+    bison flex texinfo \
+    zlib-dev zlib-static \
+    curl tar xz file
+
+WORKDIR /build
+ENV PREFIX=/opt/avr-android
+ENV TARGET=avr
+ENV BINUTILS_VER=2.42
+
+RUN curl -fSL "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VER}.tar.xz" -o binutils.tar.xz && \
+    tar -xf binutils.tar.xz
+
+RUN mkdir -p build-binutils && cd build-binutils && \
+    CC="gcc -static" CXX="g++ -static" \
+    ../binutils-${BINUTILS_VER}/configure \
+        --target=${TARGET} --prefix=${PREFIX} \
+        --disable-shared --enable-static \
+        --disable-nls --disable-werror --disable-gprofng --disable-gdb --disable-plugins && \
+    make -j"$(nproc)" && \
+    make install-strip
+
+RUN mkdir -p /out/jniLibs && \
+    cp ${PREFIX}/bin/avr-ar      /out/jniLibs/libavr_ar.so && \
+    cp ${PREFIX}/bin/avr-as      /out/jniLibs/libavr_as.so && \
+    cp ${PREFIX}/bin/avr-ld      /out/jniLibs/libavr_ld.so && \
+    cp ${PREFIX}/bin/avr-objcopy /out/jniLibs/libavr_objcopy.so && \
+    cp ${PREFIX}/bin/avr-size    /out/jniLibs/libavr_size.so && \
+    file /out/jniLibs/libavr_*.so && \
+    for f in /out/jniLibs/libavr_*.so; do \
+      file "$f" | grep -q "statically linked" || { echo "NOT STATIC: $f"; exit 1; }; \
+    done
+
+FROM scratch AS export
+COPY --from=builder /out /
